@@ -215,8 +215,14 @@ def load_mapping():
             if not os.path.exists(path):
                 raise
             log(f"warning: could not refresh mapping ({e}), using the cached copy")
-    return {x["anilist_id"]: x["thetvdb_id"] for x in json.load(open(path))
-            if x.get("anilist_id") and isinstance(x.get("thetvdb_id"), int)}
+    out = {}
+    for x in json.load(open(path)):
+        tvdb = x.get("tvdb_id", x.get("thetvdb_id"))     # the file renamed thetvdb_id -> tvdb_id
+        if x.get("anilist_id") and isinstance(tvdb, int):
+            out[x["anilist_id"]] = tvdb
+    if not out:
+        raise RuntimeError("the anime-lists mapping has no AniList -> TVDB entries (format changed?)")
+    return out
 
 
 def norm(s):
