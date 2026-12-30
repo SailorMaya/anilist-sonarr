@@ -21,7 +21,7 @@ environment variables; environment variables win. See anilist-sonarr.conf.exampl
 
   anilist-sonarr.py [--config FILE] [--dry-run]
 """
-import argparse, json, os, re, shutil, subprocess, sys, time, unicodedata
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 
@@ -54,9 +54,9 @@ def load_config(path):
             if "=" not in line:
                 sys.exit(f"{path}:{n}: expected KEY=VALUE")
             k, v = line.split("=", 1)
-            v = v.split(" #")[0].strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
+            v = v.strip()
+            q = re.match(r"""^(["'])(.*?)\1\s*(#.*)?$""", v)
+            v = q.group(2) if q else v.split(" #")[0].strip()   # a quoted value may contain " #"
             c[k.strip()] = v
     for k in DEFAULTS:
         if k in os.environ:
@@ -104,11 +104,17 @@ def request(url, data=None, headers=None, method=None, timeout=120):
         args = ["curl", "-sS", "--max-time", str(timeout), "-w", "\n%{http_code}"]
         if method:
             args += ["-X", method]
-        for k, v in h.items():
-            args += ["-H", f"{k}: {v}"]
         if payload is not None:
             args += ["--data-binary", "@-"]
-        p = subprocess.run(args + [url], input=payload, capture_output=True)
+        # headers go through a private temp file: on the command line the Sonarr API key
+        # and the AniList token would be visible to every user in `ps`
+        fd, hfile = tempfile.mkstemp(prefix="anilist-sonarr-")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write("".join(f"{k}: {v}\n" for k, v in h.items()))
+            p = subprocess.run(args + ["-H", "@" + hfile, url], input=payload, capture_output=True)
+        finally:
+            os.unlink(hfile)
         if p.returncode != 0:
             raise RuntimeError(f"curl {url}: {p.stderr.decode().strip()}")
         body, _, code = p.stdout.rpartition(b"\n")
@@ -181,6 +187,8 @@ def anilist_user_list(user, statuses, token=None):
         code, body = anilist_post(LIST_QUERY, {"user": user, "status": statuses}, tok)
         if code == 200:
             d = json.loads(body)
+            if not (d.get("data") or {}).get("MediaListCollection"):
+                raise RuntimeError(f"AniList list {user}: {d.get('errors')!r}"[:300])
             return [e["media"] for l in d["data"]["MediaListCollection"]["lists"] for e in l["entries"]]
         if tok and code in (400, 401):
             log(f"  AniList token for {user} not accepted (HTTP {code}), trying the public list")
@@ -265,6 +273,7 @@ class Importer:
                     self.titles[norm(n)] = s["title"]
         self.excluded = {x["tvdbId"] for x in sonarr("GET", "/importlistexclusion")}
         self.added_all = []
+        self.errors = []
 
     def resolve(self, m):
         tvdb = self.mapping.get(m["id"])
@@ -303,7 +312,9 @@ class Importer:
             if self.dry:
                 log(f"  WOULD ADD  {name}  (tvdb {tvdb}, {m['format']}, {(m['status'] or '').lower()})")
                 added.append(name)
-                self.existing.add(tvdb)    # count it once, even if another list has it too
+                self.existing.add(tvdb)    # same bookkeeping as a real add: count it once, even if
+                for n in soft_names(m):    # another list has it too, and skip what a real run skips
+                    self.titles[n] = name
                 continue
             try:
                 found = sonarr("GET", f"/series/lookup?term=tvdb:{tvdb}")
@@ -363,11 +374,17 @@ def user_lists(imp):
         user = f.get("username")
         statuses = [v for k, v in LIST_STATUS.items() if f.get(k)]
         wanted = {v for k, v in MEDIA_STATUS.items() if f.get(k)}
-        if not user or not statuses:
-            log(f"List '{l['name']}': no username or no list status ticked, skipped")
+        if not user or not statuses or not wanted:
+            log(f"List '{l['name']}': no username, or no list status or airing state ticked, skipped")
             continue
-        media = [m for m in anilist_user_list(user, statuses, f.get("accessToken"))
-                 if m["status"] in wanted and m["format"] not in skip_formats]
+        try:
+            media = [m for m in anilist_user_list(user, statuses, f.get("accessToken"))
+                     if m["status"] in wanted and m["format"] not in skip_formats]
+        except RuntimeError as e:          # one broken list (private, renamed user) shouldn't stop the others
+            log(f"List '{l['name']}': ERROR {e}")
+            imp.errors.append(f"{l['name']}: {e}")
+            handled += 1
+            continue
         log(f"List '{l['name']}' (AniList {user}: {', '.join(s.lower() for s in statuses)}): {len(media)} shows"
             + ("" if marked else "  [preview only, list not marked]"))
         if l.get("enableAutomaticAdd") and marked:
@@ -407,6 +424,8 @@ def main():
         log(f"=== done: {len(imp.added_all)} {'would be ' if dry else ''}added in total")
         if imp.added_all and not dry:
             notify(f"AniList: added {len(imp.added_all)} show(s) to Sonarr", ", ".join(imp.added_all)[:900])
+        if imp.errors and not dry:
+            notify("AniList import: list(s) failed", "; ".join(imp.errors)[:500], "warning")
     except Exception as e:
         log(f"ERROR: {e!r}")
         if not dry:
