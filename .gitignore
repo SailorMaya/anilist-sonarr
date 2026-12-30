@@ -1,0 +1,5 @@
+__pycache__/
+*.bak*
+anilist-sonarr.conf
+*.log
+anime-list-full.json

@@ -1,0 +1,9 @@
+# ~/.config/systemd/user/anilist-sonarr.service
+[Unit]
+Description=Import AniList lists into Sonarr
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/anilist-sonarr/anilist-sonarr.py --config %h/anilist-sonarr/anilist-sonarr.conf

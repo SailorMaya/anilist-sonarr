@@ -1,0 +1,28 @@
+# anilist-sonarr config: copy to anilist-sonarr.conf and edit.
+# Environment variables with the same names override these values.
+# Everything about the lists themselves (AniList user, statuses, root folder,
+# quality profile, monitoring, tags, ...) is set in Sonarr, not here.
+
+# --- Sonarr -----------------------------------------------------------------
+SONARR_URL=http://localhost:8989
+# API key from Sonarr > Settings > General > Security ...
+SONARR_API_KEY=
+# ... or the path to Sonarr's config.xml to read it from (if the script runs where it can see it)
+#SONARR_CONFIG=/path/to/sonarr/config.xml
+
+# Only show what would be added. Start with true, check the output, then set false.
+DRY_RUN=true
+
+# --- Lists ----------------------------------------------------------------------
+# Sonarr "AniList List" import lists whose NAME contains this text are imported.
+LIST_MARKER=[script]
+# AniList formats to leave out (films belong in Radarr).
+LIST_SKIP_FORMATS=MOVIE,MUSIC
+# With DRY_RUN=true: also preview AniList lists that don't have the marker yet.
+PREVIEW_ALL_LISTS=false
+
+# --- Other --------------------------------------------------------------------
+# Where the mapping cache and log go (default ~/.cache/anilist-sonarr)
+#DATA_DIR=/config/anilist-sonarr
+# auto = Unraid notifications when running on Unraid, false = off
+NOTIFY=auto

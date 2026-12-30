@@ -1,0 +1,12 @@
+# ~/.config/systemd/user/anilist-sonarr.timer
+# Enable with: systemctl --user enable --now anilist-sonarr.timer
+[Unit]
+Description=Run anilist-sonarr daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
