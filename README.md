@@ -1,5 +1,7 @@
 # anilist-sonarr
 
+<img src="assets/banner.png" alt="anilist-sonarr">
+
 Imports your [AniList](https://anilist.co) anime lists (watching, planning, …) into [Sonarr](https://sonarr.tv). It works as a drop-in fix for Sonarr's own "AniList List" import, which fails for new shows. You keep configuring everything in Sonarr's UI.
 
 Looking for the current season instead of your own lists? See [anichart-sonarr](https://github.com/SailorMaya/anichart-sonarr).
